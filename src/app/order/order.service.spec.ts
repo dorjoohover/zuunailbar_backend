@@ -109,8 +109,11 @@ jest.mock(
       BRONZE: 0,
       SILVER: 10,
       GOLD: 20,
+      JUNIOR: 100,
+      SENIOR: 110,
     },
     usernameFormatter: () => '',
+    VOUCHER: { Percent: 10, Price: 20, Service: 30 },
     UserStatus: {
       Banned: 30,
     },
@@ -635,6 +638,8 @@ describe('OrderService', () => {
         paid_amount: 20000,
         pre_method: 3,
         method: 4,
+        // chatbot-оос ирдэг enum-д байхгүй утга — null болж хадгалагдах ёстой
+        discount_type: 0,
         details: [
           {
             service_id: 'service-1',
@@ -651,6 +656,10 @@ describe('OrderService', () => {
       'merchant-1',
     );
 
+    expect(dao.create).toHaveBeenCalledWith(
+      expect.objectContaining({ discount_type: null }),
+      expect.anything(),
+    );
     expect(payment.syncManualPayments).toHaveBeenCalledWith(
       expect.objectContaining({
         order_id: 'order-created',
@@ -1043,5 +1052,30 @@ describe('OrderService', () => {
 
     expect(dao.clearPaidMeta).toHaveBeenCalledWith('order-1');
     expect(dao.updatePaidDate).not.toHaveBeenCalled();
+  });
+
+  it('stores more than two artist levels and ignores name-less payloads', async () => {
+    const store: Record<string, any> = {};
+    (dao as any).upsertConfigValues = jest.fn(async (rows: any[]) =>
+      rows.forEach((r) => (store[r.key] = r)),
+    );
+    (dao as any).getConfigValues = jest.fn(async () => store);
+
+    const res = await service.updateLevel({
+      employee: {
+        100: { name: 'Junior' },
+        110: { name: 'Senior' },
+        120: { name: 'Master' },
+      },
+    });
+    expect(res.employee).toEqual({
+      100: { name: 'Junior' },
+      110: { name: 'Senior' },
+      120: { name: 'Master' },
+    });
+
+    // artist app хуучин хэлбэрээр (нэргүй тоо) илгээвэл түвшнүүд устахгүй
+    const kept = await service.updateLevel({ employee: { 100: 100, 110: 110 } });
+    expect(Object.keys(kept.employee)).toEqual(['100', '110', '120']);
   });
 });

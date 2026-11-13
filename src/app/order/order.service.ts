@@ -29,6 +29,7 @@ import {
   UserLevel,
   usernameFormatter,
   UserStatus,
+  VOUCHER,
 } from 'src/base/constants';
 import { AppUtils } from 'src/core/utils/app.utils';
 import { OrderDetailService } from '../order_detail/order_detail.service';
@@ -1330,10 +1331,14 @@ export class OrderService {
       const startHour = timeToDecimal(start_time);
       const end_time = this.addDurationToTimeString(start_time, duration);
       // 4) DB-д TIME талбар руу "HH:00:00" гэх мэтээр бичнэ
+      // Chatbot гэх мэт гаднаас enum-д байхгүй утга ирвэл хадгалахгүй — эс
+      // бөгөөс admin/artist засах form "expected one of 10|20|..." гэж гацдаг.
       const order_status =
         user.role == ADMIN
           ? OrderStatus.Active
-          : (dto.order_status ?? OrderStatus.Pending);
+          : Object.values(OrderStatus).includes(+dto.order_status)
+            ? +dto.order_status
+            : OrderStatus.Pending;
       const payload: Order = {
         id: AppUtils.uuid4(),
         customer_id: dto.customer_id ?? user.id,
@@ -1342,7 +1347,9 @@ export class OrderService {
         end_time: end_time,
         duration: duration,
         description: dto.description ?? null,
-        discount_type: dto.discount_type ?? null,
+        discount_type: Object.values(VOUCHER).includes(+dto.discount_type)
+          ? +dto.discount_type
+          : null,
         discount: dto.discount ?? 0,
         voucher_id: dto.voucher_id ?? null,
         voucher_name: dto.voucher_name ?? null,
@@ -2754,6 +2761,7 @@ export class OrderService {
       'user_level_gold_name',
       'artist_level_junior_name',
       'artist_level_senior_name',
+      'artist_levels',
     ];
     const config = await this.dao.getConfigValues(keys).catch(() => ({}));
     const numberValue = (key: string, fallback: number) => {
@@ -2787,6 +2795,11 @@ export class OrderService {
       'artist_level_senior_name',
       this.employeeLevelNames[UserLevel.SENIOR],
     );
+    // 2-оос олон артистын түвшин: { "100": "Junior", "110": "Senior", "120": ... }
+    try {
+      const levels = JSON.parse(config?.['artist_levels']?.value_text || '{}');
+      if (Object.keys(levels).length) this.employeeLevelNames = levels;
+    } catch {}
 
     return {
       customer: {
@@ -2803,14 +2816,12 @@ export class OrderService {
           threshold: this.gold,
         },
       },
-      employee: {
-        [UserLevel.JUNIOR]: {
-          name: this.employeeLevelNames[UserLevel.JUNIOR],
-        },
-        [UserLevel.SENIOR]: {
-          name: this.employeeLevelNames[UserLevel.SENIOR],
-        },
-      },
+      employee: Object.fromEntries(
+        Object.entries(this.employeeLevelNames).map(([k, name]) => [
+          k,
+          { name },
+        ]),
+      ),
     };
   }
   public async updateLevel(dto: Record<string, any>) {
@@ -2840,18 +2851,23 @@ export class OrderService {
       }
     });
 
+    // Админ бүх артистын түвшнийг (нэмсэн/хассан) бүтнээр нь илгээдэг тул
+    // жагсаалтыг солино. Артистын түвшин 100-аас эхэлнэ (харилцагчийнхаас ялгах).
+    const employeeLevels: Record<number, string> = {};
     Object.entries(employee).forEach(([k, rawValue]) => {
-      const key = Number(k) as UserLevel;
-      const item =
+      const key = Number(k);
+      const name =
         typeof rawValue === 'object' && rawValue !== null
-          ? (rawValue as Record<string, any>)
-          : null;
-      const name = item !== null ? String(item.name ?? '') : '';
+          ? String((rawValue as Record<string, any>).name ?? '').trim()
+          : '';
 
-      if (name && [UserLevel.JUNIOR, UserLevel.SENIOR].includes(key)) {
-        this.employeeLevelNames[key] = name;
+      if (name && Number.isInteger(key) && key >= UserLevel.JUNIOR) {
+        employeeLevels[key] = name;
       }
     });
+    if (Object.keys(employeeLevels).length) {
+      this.employeeLevelNames = employeeLevels;
+    }
 
     await this.dao
       .upsertConfigValues([
@@ -2882,6 +2898,11 @@ export class OrderService {
           key: 'artist_level_senior_name',
           value: 0,
           value_text: this.employeeLevelNames[UserLevel.SENIOR],
+        },
+        {
+          key: 'artist_levels',
+          value: 0,
+          value_text: JSON.stringify(this.employeeLevelNames),
         },
       ])
       .catch((error) => {
