@@ -449,6 +449,12 @@ export class OrderController {
   getReminder() {
     return this.orderService.getReminderConfig();
   }
+  // web захиалгын хуудас артистын түвшний нэрийг харуулахад (зөвхөн нэр)
+  @Public()
+  @Get('artist-levels')
+  async getArtistLevels() {
+    return { items: (await this.orderService.level()).employee };
+  }
   @Admin()
   @Get('level')
   async getLevel() {
