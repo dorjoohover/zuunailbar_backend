@@ -57,15 +57,17 @@ export class ProductLogService {
         : +productLog.quantity;
 
     if (nextProductId !== productLog.product_id) {
+      // Хэрэглээгээр үлдэгдэл сөрөг байж болох тул засахад шалгахгүй (remove-тэй адил).
       await this.product.updateQuantity(
         productLog.product_id,
         -+productLog.quantity,
+        true,
       );
       await this.product.updateQuantity(nextProductId, nextQuantity);
     } else {
       const diff = nextQuantity - +productLog.quantity;
       if (diff != 0) {
-        await this.product.updateQuantity(nextProductId, diff);
+        await this.product.updateQuantity(nextProductId, diff, true);
       }
     }
 

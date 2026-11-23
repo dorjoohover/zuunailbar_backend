@@ -82,7 +82,8 @@ export class ProductTransactionService {
     branch: string,
     user: string,
   ) {
-    await this.product.updateQuantity(dto.product_id, -dto.quantity);
+    // Хэрэглээ нэмэхэд үлдэгдэл шалгахгүй — сөрөг болохыг зөвшөөрнө.
+    await this.product.updateQuantity(dto.product_id, -dto.quantity, true);
     const unit_price = Number(dto.price ?? 0);
     const quantity = Number(dto.quantity ?? 0);
     const total_amount = Number(
@@ -149,11 +150,11 @@ export class ProductTransactionService {
         transaction.product_id,
         +transaction.quantity,
       );
-      await this.product.updateQuantity(nextProductId, -nextQuantity);
+      await this.product.updateQuantity(nextProductId, -nextQuantity, true);
     } else {
       const diff = +transaction.quantity - nextQuantity;
       if (diff != 0) {
-        await this.product.updateQuantity(nextProductId, diff);
+        await this.product.updateQuantity(nextProductId, diff, true);
       }
     }
     return await this.dao.update({ ...dto, id }, getDefinedKeys(dto));
