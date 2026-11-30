@@ -18,6 +18,7 @@ export class BranchDao {
       'user_id',
       'address',
       'status',
+      'order_days',
     ]);
   }
 
@@ -25,6 +26,14 @@ export class BranchDao {
     return await this._db.update(tableName, data, attr, [
       new SqlCondition('id', '=', data.id),
     ]);
+  }
+
+  /** availability_slots VIEW-ийн ерөнхий цонхыг салбарын хоногийг багтаахаар сунгана (хэзээ ч богиносгохгүй). */
+  async extendAvailabilityDays(days: number) {
+    return await this._db._update(
+      `UPDATE app_config SET "value" = GREATEST("value", $1) WHERE "key" = 'availability_days'`,
+      [days],
+    );
   }
 
   async updateStatus(id: string, status: number): Promise<number> {

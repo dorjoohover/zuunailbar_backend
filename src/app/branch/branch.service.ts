@@ -8,6 +8,8 @@ import { applyDefaultStatusFilter } from 'src/utils/global.service';
 import { BranchServiceService } from '../branch_service/branch_service.service';
 import { User } from '../user/user.entity';
 import { UserService } from '../user/user.service';
+import { BookingService } from '../booking/booking.service';
+import { ScheduleService } from '../schedule/schedule.service';
 
 @Injectable()
 export class BranchService {
@@ -17,6 +19,10 @@ export class BranchService {
     private service: BranchServiceService,
     @Inject(forwardRef(() => UserService))
     private user: UserService,
+    @Inject(forwardRef(() => BookingService))
+    private booking: BookingService,
+    @Inject(forwardRef(() => ScheduleService))
+    private schedule: ScheduleService,
   ) {}
   public async create(dto: BranchDto, merchant: string, user: User) {
     const res = await this.dao.add({
@@ -27,7 +33,17 @@ export class BranchService {
       status: STATUS.Active,
     });
     await this.service.updateByService(res, user);
+    await this.syncOrderDays(dto.order_days);
     return res;
+  }
+
+  /** Шинэ хоног нь ерөнхий цонхноос урт бол цонхыг сунгаж, нэмэгдсэн өдрүүдийн хуваарийг шууд үүсгэнэ. */
+  private async syncOrderDays(days?: number) {
+    const value = Number(days);
+    if (!Number.isInteger(value) || value < 1) return;
+    await this.dao.extendAvailabilityDays(value);
+    await this.booking.ensureAvailabilityWindow();
+    await this.schedule.ensureAvailabilityWindow();
   }
   async findOne(id: string) {
     return await this.dao.getById(id);
@@ -49,6 +65,7 @@ export class BranchService {
   public async update(id: string, dto: BranchDto) {
     const res = await this.dao.update({ ...dto, id }, getDefinedKeys(dto));
     await this.user.updateBranch(id);
+    await this.syncOrderDays(dto.order_days);
     return res;
   }
 

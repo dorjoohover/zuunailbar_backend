@@ -411,6 +411,7 @@ SELECT
 FROM availability_service_slots
 WHERE end_time is null
   AND branch_id = $${i++}
+  AND date <= CURRENT_DATE + COALESCE((SELECT order_days FROM branches WHERE id::text = $1::text), 7)
 `;
 
     params.push(branch_id);
