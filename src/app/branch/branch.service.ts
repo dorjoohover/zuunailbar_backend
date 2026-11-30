@@ -1,4 +1,5 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { BranchDto } from './branch.dto';
 import { BranchDao } from './branch.dao';
 import { AppUtils } from 'src/core/utils/app.utils';
@@ -8,8 +9,6 @@ import { applyDefaultStatusFilter } from 'src/utils/global.service';
 import { BranchServiceService } from '../branch_service/branch_service.service';
 import { User } from '../user/user.entity';
 import { UserService } from '../user/user.service';
-import { BookingService } from '../booking/booking.service';
-import { ScheduleService } from '../schedule/schedule.service';
 
 @Injectable()
 export class BranchService {
@@ -19,10 +18,8 @@ export class BranchService {
     private service: BranchServiceService,
     @Inject(forwardRef(() => UserService))
     private user: UserService,
-    @Inject(forwardRef(() => BookingService))
-    private booking: BookingService,
-    @Inject(forwardRef(() => ScheduleService))
-    private schedule: ScheduleService,
+    // Booking/Schedule модулийг import хийвэл модулийн тойрог үүсдэг тул runtime-д авна.
+    private moduleRef: ModuleRef,
   ) {}
   public async create(dto: BranchDto, merchant: string, user: User) {
     const res = await this.dao.add({
@@ -42,8 +39,15 @@ export class BranchService {
     const value = Number(days);
     if (!Number.isInteger(value) || value < 1) return;
     await this.dao.extendAvailabilityDays(value);
-    await this.booking.ensureAvailabilityWindow();
-    await this.schedule.ensureAvailabilityWindow();
+    // Файлын түвшинд import хийвэл require тойрог үүсч OrderService-ийн хамаарал undefined болдог.
+    const { BookingService } = await import('../booking/booking.service');
+    const { ScheduleService } = await import('../schedule/schedule.service');
+    await this.moduleRef
+      .get(BookingService, { strict: false })
+      .ensureAvailabilityWindow();
+    await this.moduleRef
+      .get(ScheduleService, { strict: false })
+      .ensureAvailabilityWindow();
   }
   async findOne(id: string) {
     return await this.dao.getById(id);
