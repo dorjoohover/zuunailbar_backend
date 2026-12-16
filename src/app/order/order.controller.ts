@@ -428,7 +428,7 @@ export class OrderController {
     @Param('status') status: string,
     @Req() { user },
   ) {
-    return this.orderService.updateStatus({
+    return this.orderService.setOrderStatus({
       id,
       order_status: +status,
       user: user.user.id,

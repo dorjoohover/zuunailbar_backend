@@ -263,16 +263,27 @@ export class OrderService {
       const startTimeStr = dto.start_time.toString();
       const endTimeStr = dto.end_time?.toString();
       const branchId = dto.branch_id ?? undefined;
+      // Дараалсан олон артистын захиалгад артист бүрийг ӨӨРИЙН ээлжийн
+      // эхлэх/дуусах цагаар шалгана. Өмнө нь бүгдийг захиалгын эхлэх цагаар
+      // шалгадаг байсан тул 2 дахь артист яг тэр цагт (жишээ нь 11:30-д)
+      // дуусах өөр захиалгатай бол slot харагдсан ч захиалга үүсэхгүй байв.
+      const windows = new Map<string, { start: string; end: string }>();
+      for (const d of details) {
+        windows.set(d.user_id, {
+          start: windows.get(d.user_id)?.start ?? d.start_time ?? startTimeStr,
+          end: d.end_time ?? endTimeStr,
+        });
+      }
       const unavailableArtists = await Promise.all(
-        details.map(async (d) => {
+        [...windows].map(async ([artist_id, w]) => {
           const available = await this.dao.isArtistAvailableOnDate({
-            artist_id: d.user_id,
+            artist_id,
             date: dateStr,
-            start_time: startTimeStr,
-            end_time: endTimeStr,
+            start_time: w.start,
+            end_time: w.end,
             branch_id: branchId,
           });
-          return available ? null : d.user_id;
+          return available ? null : artist_id;
         }),
       );
       const blocked = unavailableArtists.filter(Boolean);
@@ -1440,17 +1451,6 @@ export class OrderService {
       //     HttpStatus.BAD_REQUEST,
       //   );
       // }
-      if (!admin) {
-        await this.canPlaceOrder(
-          {
-            ...payload,
-            start_time: dto.start_time.toString(),
-          },
-          user,
-          normalizedDetails,
-          merchant,
-        );
-      }
       let startDate = startHour;
       const orderDetails = [];
       for (const { detail, service, duration } of detailConfigs) {
@@ -1474,6 +1474,19 @@ export class OrderService {
         });
 
         if (dto.parallel !== true) startDate = endDate;
+      }
+
+      // orderDetails-ийн цаг тооцоологдсоны дараа шалгана (артист бүрийн ээлж).
+      if (!admin) {
+        await this.canPlaceOrder(
+          {
+            ...payload,
+            start_time: dto.start_time.toString(),
+          },
+          user,
+          orderDetails,
+          merchant,
+        );
       }
 
       await this.assertNoArtistOverlap({
@@ -2414,6 +2427,19 @@ export class OrderService {
       order_status,
     });
     return await this.dao.updateOrderStatus(id, order_status);
+  }
+  // PATCH status/:id/:status — order болон деталийн төлвийг хамт солино.
+  // Деталийг эхэлж шинэчилнэ: давхцлын constraint унавал order өөрчлөгдөхгүй.
+  public async setOrderStatus(input: {
+    id: string;
+    order_status: OrderStatus;
+    user?: string;
+  }) {
+    if (!Object.values(OrderStatus).includes(+input.order_status)) {
+      throw new HttpException('Төлөв буруу байна.', HttpStatus.BAD_REQUEST);
+    }
+    await this.orderDetail.updateStatusByOrder(input.id, input.order_status);
+    return this.updateStatus(input);
   }
   public async updatePaidDate(
     id: string,

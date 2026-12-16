@@ -556,6 +556,36 @@ describe('OrderService', () => {
     expect(authService.sendCancelWarning).not.toHaveBeenCalled();
   });
 
+  it('updates order details together with the order status, details first', async () => {
+    jest.spyOn(service, 'findOne').mockResolvedValue({
+      id: 'order-1',
+      order_status: OrderStatus.Pending,
+      status: 10,
+    } as any);
+
+    await service.setOrderStatus({
+      id: 'order-1',
+      order_status: OrderStatus.Active,
+      user: 'admin-1',
+    });
+
+    expect(orderDetail.updateStatusByOrder).toHaveBeenCalledWith(
+      'order-1',
+      OrderStatus.Active,
+    );
+    expect(dao.updateOrderStatus).toHaveBeenCalledWith(
+      'order-1',
+      OrderStatus.Active,
+    );
+    expect(
+      orderDetail.updateStatusByOrder.mock.invocationCallOrder[0],
+    ).toBeLessThan(dao.updateOrderStatus.mock.invocationCallOrder[0]);
+
+    await expect(
+      service.setOrderStatus({ id: 'order-1', order_status: NaN as any }),
+    ).rejects.toThrow('Төлөв буруу байна.');
+  });
+
   it('does not cancel pending orders when qpay status check is unavailable', async () => {
     jest.spyOn(service, 'findOne').mockResolvedValue({
       id: 'order-waiting',
@@ -609,6 +639,42 @@ describe('OrderService', () => {
         ],
       }),
     ).rejects.toThrow('Ажилтны тарах цагаас хэтэрсэн захиалга байна.');
+  });
+
+  it('checks each queued artist at their own turn, not the order start', async () => {
+    // artist-2 нь 11:30 хүртэл өөр захиалгатай: 10:00-д завгүй, 11:30-д чөлөөтэй.
+    const isArtistAvailableOnDate = jest.fn(
+      async ({ artist_id, start_time }) =>
+        !(artist_id === 'artist-2' && start_time === '10:00:00'),
+    );
+    (dao as any).isArtistAvailableOnDate = isArtistAvailableOnDate;
+    user.findOne.mockResolvedValue({ id: 'x', role: 40 });
+
+    await expect(
+      service.canPlaceOrder(
+        {
+          order_date: new Date('2099-01-01'),
+          start_time: '10:00:00',
+          end_time: '13:00:00',
+          branch_id: 'branch-1',
+          customer_id: 'client-1',
+        } as any,
+        { id: 'client-1', role: 50 } as any,
+        [
+          { user_id: 'artist-1', start_time: '10:00:00', end_time: '11:30:00' },
+          { user_id: 'artist-2', start_time: '11:30:00', end_time: '13:00:00' },
+        ] as any,
+        'merchant-1',
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(isArtistAvailableOnDate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artist_id: 'artist-2',
+        start_time: '11:30:00',
+        end_time: '13:00:00',
+      }),
+    );
   });
 
   it('syncs pre and remaining payment methods for admin orders', async () => {
