@@ -62,6 +62,7 @@ jest.mock(
   () => ({
     MobileFormat: (mobile: string) =>
       mobile.startsWith('+') ? mobile : `+976${mobile}`,
+    MobileParser: (mobile: string) => mobile.replace(/^\+?976/, ''),
   }),
   { virtual: true },
 );
@@ -77,6 +78,8 @@ import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
   let service: AuthService;
+  let wesend: { sendSMS: jest.Mock };
+  let skytel: { sendSMS: jest.Mock };
   let adminUsersService: {
     getAdminUser: jest.Mock;
   };
@@ -114,14 +117,32 @@ describe('AuthService', () => {
       list: jest.fn(),
     };
 
+    wesend = { sendSMS: jest.fn(async () => true) };
+    skytel = { sendSMS: jest.fn(async () => true) };
     service = new AuthService(
       adminUsersService as any,
       userService as any,
       jwtService as any,
       mailer as any,
       messageLog as any,
-      { sendSMS: jest.fn(async () => true) } as any,
+      wesend as any,
+      skytel as any,
     );
+  });
+
+  afterEach(() => {
+    delete process.env.SMS_PROVIDER;
+  });
+
+  it('sends sms via skytel only when SMS_PROVIDER=skytel', async () => {
+    await service.sendOtp('99112233');
+    expect(wesend.sendSMS).toHaveBeenCalled();
+    expect(skytel.sendSMS).not.toHaveBeenCalled();
+
+    process.env.SMS_PROVIDER = 'skytel';
+    await service.sendOtp('99112233');
+    expect(skytel.sendSMS).toHaveBeenCalledWith('99112233', expect.any(String));
+    expect(await service.getSmsBalance()).toEqual({ provider: 'skytel' });
   });
 
   it('authenticates client login against the users service', async () => {

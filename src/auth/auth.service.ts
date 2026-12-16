@@ -16,6 +16,7 @@ import axios from 'axios';
 import { ResendService } from './resend.service';
 import { MessageLogDao } from './message.log.dao';
 import { WeSendService } from './wesend.service';
+import { SkytelService } from './skytel.service';
 
 type CancelWarningPayload = {
   order_date?: string;
@@ -30,6 +31,7 @@ export class AuthService {
     private readonly mailer: ResendService,
     private readonly messageLog: MessageLogDao,
     private readonly wesendService: WeSendService,
+    private readonly skytelService: SkytelService,
   ) {}
   private authError = new AuthError();
   private otps: Record<string, string> = {};
@@ -215,10 +217,9 @@ export class AuthService {
 
   private async sendSms(mobile: string, text: string): Promise<boolean> {
 
-    const data = await this.wesendService.sendSMS(
-      MobileParser(mobile),
-      `${text}`,
-    );
+    // SMS_PROVIDER=skytel бол Skytel, үгүй бол WeSend (буцаах боломжтой байлгана)
+    const provider = this.isSkytel() ? this.skytelService : this.wesendService;
+    const data = await provider.sendSMS(MobileParser(mobile), `${text}`);
 
 
     return data;
@@ -228,7 +229,13 @@ export class AuthService {
     return this.messageLog.list(query);
   }
 
+  private isSkytel() {
+    return process.env.SMS_PROVIDER === 'skytel';
+  }
+
   async getSmsBalance() {
+    // Skytel-д кредит/үнийн API байхгүй — admin карт нуугдана
+    if (this.isSkytel()) return { provider: 'skytel' };
     const [balance, pricing] = await Promise.all([
       this.wesendService.getBalance(),
       this.wesendService.getPrice(),

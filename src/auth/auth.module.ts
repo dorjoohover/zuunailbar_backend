@@ -12,6 +12,7 @@ import { ResendService } from './resend.service';
 import { MessageLogDao } from './message.log.dao';
 import { AppDbModule } from 'src/core/db/database.module';
 import { WeSendService } from './wesend.service';
+import { SkytelService } from './skytel.service';
 
 @Module({
   imports: [
@@ -27,7 +28,7 @@ import { WeSendService } from './wesend.service';
       signOptions: { expiresIn: '30d' },
     }),
   ],
-  providers: [AuthService, JwtStrategy, ResendService, MessageLogDao, WeSendService],
+  providers: [AuthService, JwtStrategy, ResendService, MessageLogDao, WeSendService, SkytelService],
   exports: [AuthService, MessageLogDao],
 })
 export class AuthModule {}
