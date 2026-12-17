@@ -482,6 +482,61 @@ describe('OrderService', () => {
     ]);
   });
 
+  it('lists per-service artists free at their own queued turn', async () => {
+    serviceConfig.getBookingConfigs.mockResolvedValue([
+      { id: 's1', category_id: 'c1', duration: '60' },
+      { id: 's2', category_id: 'c2', duration: '60' },
+    ]);
+    userService.getByServices.mockResolvedValue([
+      { user_id: 'A' },
+      { user_id: 'B' },
+      { user_id: 'C' },
+    ]);
+    (userService as any).getArtistServiceMap = jest.fn().mockResolvedValue([
+      { user_id: 'A', service_id: 's1' },
+      { user_id: 'B', service_id: 's2' },
+      { user_id: 'C', service_id: 's2' },
+    ]);
+    const date = new Date('2026-04-10');
+    const slot = (artist_id: string, start_time: string) => ({
+      artist_id,
+      branch_id: 'branch-1',
+      date,
+      start_time,
+      finish_time: null,
+    });
+    dao.getSlotsUnified.mockResolvedValue([
+      slot('A', '10:00:00'),
+      slot('B', '10:00:00'),
+      slot('C', '10:00:00'),
+      slot('B', '11:00:00'),
+      slot('C', '11:00:00'),
+    ]);
+    // C 11:00-12:00 завгүй: 10:00-д сул ч s2-ийн ээлж (11:00) давхцана.
+    dao.get_order_details.mockResolvedValue([
+      {
+        user_id: 'C',
+        start_ts: (service as any).combineDateTime(date, '11:00:00'),
+        end_ts: (service as any).combineDateTime(date, '12:00:00'),
+      },
+    ]);
+
+    const result = await service.getSlots({
+      branch_id: 'branch-1',
+      services: 's1,s2',
+      parallel: 'false',
+      multi_artist_queue: 'true',
+    } as any);
+
+    // 11:00-д s1 хийх артист байхгүй тул зөвхөн 10:00 үлдэнэ.
+    expect(result.map((s) => s.start_time)).toEqual([
+      '10:00:00',
+      '10:00:00',
+      '10:00:00',
+    ]);
+    expect(result[0].turns).toEqual({ s1: ['A'], s2: ['B'] });
+  });
+
   it('deduplicates repeated service categories before querying unified slots', async () => {
     serviceConfig.getBookingConfigs.mockResolvedValue([
       {

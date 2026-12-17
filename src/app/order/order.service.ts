@@ -469,51 +469,59 @@ export class OrderService {
       slotsByTime.get(key).push(slot.artist_id);
     }
 
-    const feasible = new Set<string>();
+    // Цаг бүрт: үйлчилгээ бүрийг өөрийн ээлжийн цагт (эхлэх цаг + өмнөх
+    // үйлчилгээнүүдийн хугацаа) хийж чадах артистууд. Web үүгээр л артист/цаг
+    // сонгуулна — эс бөгөөс ээлж нь давхцсан/тарах цагаас хэтэрсэн артист
+    // сонгогдож, захиалга үүсгэх үед буцдаг байсан.
+    const turnsByTime = new Map<string, Slot['turns'] | null>();
 
     for (const slot of validSlots) {
       const timeKey = `${slot.date}|${slot.start_time}`;
-      if (feasible.has(timeKey)) continue;
+      if (turnsByTime.has(timeKey)) continue;
 
-      const date = slot.date;
-      const assigned = new Set<string>();
-      let currentOffsetMs = 0;
-
-      const canAssign = (serviceIndex: number): boolean => {
-        if (serviceIndex >= serviceIds.length) return true;
-        const svcId = serviceIds[serviceIndex];
+      let offset = 0;
+      const turns = serviceIds.map((svcId) => {
         const dur = durationByService.get(svcId) ?? 0;
-        const slotStart = this.addMinutesToTimeString(
+        const turnStart = this.addMinutesToTimeString(
           slot.start_time.toString(),
-          currentOffsetMs / 60000,
+          offset,
         );
-        const key = `${date}|${slotStart}`;
-        const candidateArtists = slotsByTime.get(key) ?? [];
+        offset += dur;
+        const start = this.combineDateTime(slot.date, turnStart);
+        const end = new Date(start.getTime() + dur * 60000);
+        return (slotsByTime.get(`${slot.date}|${turnStart}`) ?? []).filter(
+          (artist) =>
+            artistServices.get(artist)?.has(svcId) &&
+            !(ordersByArtist[artist] ?? []).some((o) =>
+              this.isOverlapping(start, end, o.start_ts, o.end_ts),
+            ),
+        );
+      });
 
-        for (const artist of candidateArtists) {
+      // Үйлчилгээ бүрт өөр өөр артист оноож болох эсэх.
+      const assigned = new Set<string>();
+      const canAssign = (i: number): boolean => {
+        if (i >= turns.length) return true;
+        for (const artist of turns[i]) {
           if (assigned.has(artist)) continue;
-          if (!artistServices.get(artist)?.has(svcId)) continue;
-          const start = this.combineDateTime(date, slotStart);
-          const end = new Date(start.getTime() + dur * 60000);
-          const conflict = (ordersByArtist[artist] ?? []).some((o) =>
-            this.isOverlapping(start, end, o.start_ts, o.end_ts),
-          );
-          if (conflict) continue;
-
           assigned.add(artist);
-          const prevOffset = currentOffsetMs;
-          currentOffsetMs += dur * 60000;
-          if (canAssign(serviceIndex + 1)) return true;
-          currentOffsetMs = prevOffset;
+          if (canAssign(i + 1)) return true;
           assigned.delete(artist);
         }
         return false;
       };
 
-      if (canAssign(0)) feasible.add(timeKey);
+      turnsByTime.set(
+        timeKey,
+        canAssign(0)
+          ? Object.fromEntries(serviceIds.map((id, i) => [id, turns[i]]))
+          : null,
+      );
     }
 
-    return validSlots.filter((s) => feasible.has(`${s.date}|${s.start_time}`));
+    return validSlots
+      .filter((s) => turnsByTime.get(`${s.date}|${s.start_time}`))
+      .map((s) => ({ ...s, turns: turnsByTime.get(`${s.date}|${s.start_time}`) }));
   }
 
   private addMinutesToTimeString(timeStr: string, minutes: number): string {

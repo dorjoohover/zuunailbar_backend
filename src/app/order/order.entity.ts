@@ -42,4 +42,6 @@ export class Slot {
   start_time: Date;
   end_time: Date;
   finish_time?: Date | string | null;
+  /** Дараалсан захиалга: service_id → ээлжийн цагтаа сул артистууд */
+  turns?: Record<string, string[]>;
 }

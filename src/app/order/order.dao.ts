@@ -456,27 +456,25 @@ HAVING MIN(available) > 0
     const { branch_id, artists, date } = input;
     if (!artists.length) return [];
 
-    // 2026-07-26: schedules нь одоо огноон дээр суурилсан (per-date) тул
-    // s.date = $3::date-ээр шууд join хийнэ (index/weekday_index-ээр биш).
-    // bookings (салбарын ажиллах цаг) нь долоо хоног тутам давтагддаг хэвээр
-    // тул weekday_index-ээр join хийсээр байна.
+    // schedules болон bookings хоёулаа огноон дээр суурилсан (2026_08_05
+    // migration) тул availability_slots view-тэй адил date-ээр join хийнэ.
+    // Өмнө нь bookings-ийг weekday index-ээр join хийдэг байсан тул тухайн
+    // гарагийн бүх долоо хоногийн мөр орж ирээд санамсаргүй нэгийх нь
+    // finish_time-аар шалгагддаг байсан.
     const sql = `
-    WITH target AS (
-      SELECT (((EXTRACT(dow FROM $3::date) + 6)::numeric % 7)::integer) AS weekday_index
-    )
     SELECT
       s.user_id AS artist_id,
       s.finish_time AS schedule_finish_time,
       b.finish_time AS booking_finish_time
-    FROM target t
-    JOIN schedules s
-      ON s.date = $3::date
-     AND s.schedule_status = 10
-     AND s.user_id = ANY($2::text[])
+    FROM schedules s
     LEFT JOIN bookings b
       ON b.branch_id = $1
      AND b.booking_status = 10
-     AND b.index = t.weekday_index
+     AND b.is_leave = false
+     AND b.date = $3::date
+    WHERE s.date = $3::date
+      AND s.schedule_status = 10
+      AND s.user_id = ANY($2::text[])
     `;
 
     return this._db.select(sql, [branch_id, artists, date]);
